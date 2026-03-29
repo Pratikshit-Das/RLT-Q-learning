@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Traffic Signal Q-Learning</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet"/>
+<style>
+:root {
+  --bg:      #0a0a0f;
+  --surface: #12121a;
+  --card:    #1a1a26;
+  --border:  #2a2a3e;
+  --green:   #00ff88;
+  --orange:  #ff6b35;
+  --amber:   #ffc107;
+  --red:     #ff3b3b;
+  --text:    #e8e8f0;
+  --muted:   #666688;
+  --mono:    'Space Mono', monospace;
+  --head:    'Syne', sans-serif;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg); color:var(--text); font-family:var(--mono); min-height:100vh; }
+
+header {
+  background:var(--surface); border-bottom:1px solid var(--border);
+  padding:16px 32px; display:flex; align-items:center; gap:14px;
+}
+header .logo { font-size:26px; }
+header h1 { font-family:var(--head); font-size:1.2rem; font-weight:800; color:var(--green); }
+header p  { font-size:0.65rem; color:var(--muted); margin-top:2px; }
+.badge {
+  margin-left:auto; background:var(--green); color:#000;
+  font-size:0.6rem; font-weight:700; padding:4px 10px; border-radius:4px; letter-spacing:1px;
+}
+
+/* Connection error banner */
+#connBanner {
+  background:#1a0808; border-bottom:2px solid var(--red);
+  padding:10px 32px; font-size:0.68rem; color:var(--red);
+  display:none; align-items:center; gap:10px; flex-wrap:wrap;
+}
+#connBanner.show { display:flex; }
+#connBanner code { background:#2d0d0d; padding:2px 8px; border-radius:4px; color:var(--amber); font-size:0.65rem; }
+
+main {
+  max-width:1200px; margin:0 auto; padding:24px 20px;
+  display:grid;
+  grid-template-columns:300px 1fr;
+  gap:18px;
+}
+
+/* ── Cards ── */
+.card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; }
+.card-title {
+  font-family:var(--head); font-size:0.68rem; font-weight:700;
+  text-transform:uppercase; letter-spacing:2px; color:var(--muted); margin-bottom:14px;
+}
+
+/* ── Left column ── */
+.left-col { grid-column:1; display:flex; flex-direction:column; gap:18px; }
+
+/* ── Right column ── */
+.right-col { grid-column:2; display:flex; flex-direction:column; gap:18px; }
+
+/* ── Canvas ── */
+#roadCanvas { display:block; margin:0 auto; border-radius:6px; }
+
+.sig-legend { margin-top:10px; display:flex; gap:14px; justify-content:center; font-size:0.58rem; color:var(--muted); }
+.sig-item   { display:flex; align-items:center; gap:5px; }
+.sig-dot    { width:7px; height:7px; border-radius:50%; }
+#stateLabel { margin-top:8px; font-size:0.6rem; color:var(--muted); text-align:center; min-height:1.2em; }
+
+/* ── Stats ── */
+.stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.stat-box  { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px; }
+.stat-lbl  { font-size:0.52rem; color:var(--muted); text-transform:uppercase; letter-spacing:1px; }
+.stat-val  { font-family:var(--head); font-size:1.5rem; font-weight:800; margin-top:4px; line-height:1; color:var(--green); }
+.stat-val.or { color:var(--orange); }
+.stat-val.am { color:var(--amber); }
+.stat-val.sm { font-size:0.85rem; }
+
+/* ── Controls ── */
+.btn-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+button {
+  font-family:var(--mono); font-size:0.7rem; font-weight:700;
+  border:none; border-radius:8px; padding:10px 18px; cursor:pointer; transition:all 0.15s;
+}
+.btn-p { background:var(--green); color:#000; }
+.btn-p:hover { background:#00e07a; transform:translateY(-1px); }
+.btn-a { background:var(--orange); color:#fff; }
+.btn-a:hover { opacity:0.85; }
+.btn-r { background:var(--surface); color:var(--text); border:1px solid var(--border); }
+.btn-r:hover { border-color:var(--red); color:var(--red); }
+
+.pulse { width:7px; height:7px; border-radius:50%; background:var(--orange); display:none; }
+.pulse.on { display:inline-block; animation:blink 0.9s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.15} }
+.auto-lbl { font-size:0.6rem; color:var(--muted); }
+
+.formula {
+  background:var(--surface); border:1px solid var(--border);
+  border-left:3px solid var(--green); border-radius:6px;
+  padding:10px 14px; font-size:0.63rem; color:var(--muted); line-height:2;
+}
+.formula strong { color:var(--green); }
+.formula em { color:var(--amber); font-style:normal; }
+
+/* ── Q-Table ── */
+table { width:100%; border-collapse:collapse; font-size:0.66rem; }
+th {
+  padding:7px 10px; color:var(--muted); font-size:0.56rem;
+  text-transform:uppercase; letter-spacing:1px;
+  border-bottom:1px solid var(--border); text-align:left;
+}
+td { padding:7px 10px; border-bottom:1px solid #1a1a28; }
+tr:last-child td { border-bottom:none; }
+tr.active-row td { background:rgba(0,255,136,0.05); }
+.qv { font-weight:700; padding:2px 8px; border-radius:4px; display:inline-block; min-width:54px; text-align:center; }
+.qv.best { background:rgba(0,255,136,0.14); color:var(--green); }
+.qv.bad  { background:rgba(255,59,59,0.09);  color:var(--red); }
+.arrow   { color:var(--green); }
+
+/* ── Log ── */
+.log-wrap { max-height:155px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; }
+.log-wrap::-webkit-scrollbar { width:3px; }
+.log-wrap::-webkit-scrollbar-thumb { background:var(--border); }
+.log-row {
+  display:grid; grid-template-columns:55px 65px 65px 105px 60px 75px;
+  gap:6px; align-items:center; font-size:0.6rem;
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:6px; padding:5px 10px;
+  animation:popIn 0.22s ease;
+}
+@keyframes popIn { from{opacity:0;transform:translateY(-3px)} to{opacity:1;transform:none} }
+.lv { color:var(--text); font-weight:700; }
+.cg { color:var(--green); font-weight:700; }
+.co { color:var(--orange); font-weight:700; }
+.cr { color:var(--red); font-weight:700; }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo">🚦</span>
+  <div>
+    <h1>Traffic Signal Control — Q-Learning</h1>
+    <p>Reinforcement Learning Demo &nbsp;|&nbsp; Python Flask Backend + HTML Canvas Frontend</p>
+  </div>
+  <span class="badge">Q-TABLE RL</span>
+</header>
+
+<div id="connBanner">
+  ⚠&nbsp; Cannot reach Python backend at localhost:5000. &nbsp;
+  Fix: &nbsp;<code>pip install flask flask-cors</code>&nbsp; then &nbsp;<code>python app.py</code>&nbsp; → refresh page.
+</div>
+
+<main>
+
+  <!-- LEFT COLUMN -->
+  <div class="left-col">
+
+    <!-- Intersection Canvas -->
+    <div class="card">
+      <div class="card-title">Live Intersection</div>
+      <canvas id="roadCanvas" width="260" height="260"></canvas>
+      <div class="sig-legend">
+        <div class="sig-item"><div class="sig-dot" style="background:var(--green)"></div>NS cars</div>
+        <div class="sig-item"><div class="sig-dot" style="background:var(--amber)"></div>EW cars</div>
+        <div class="sig-item"><div class="sig-dot" style="background:var(--green);opacity:.4"></div>Green signal</div>
+        <div class="sig-item"><div class="sig-dot" style="background:var(--red);opacity:.4"></div>Red signal</div>
+      </div>
+      <div id="stateLabel">Press Step or Auto Run to start…</div>
+    </div>
+
+    <!-- Stats -->
+    <div class="card">
+      <div class="card-title">Live Stats</div>
+      <div class="stat-grid">
+        <div class="stat-box"><div class="stat-lbl">Episode</div><div class="stat-val" id="ep">0</div></div>
+        <div class="stat-box"><div class="stat-lbl">Total Reward</div><div class="stat-val or" id="tr">0</div></div>
+        <div class="stat-box"><div class="stat-lbl">Last Action</div><div class="stat-val am sm" id="la">—</div></div>
+        <div class="stat-box"><div class="stat-lbl">Last Reward</div><div class="stat-val" id="lr">—</div></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT COLUMN -->
+  <div class="right-col">
+
+    <!-- Controls -->
+    <div class="card">
+      <div class="card-title">Controls</div>
+      <div class="btn-row">
+        <button class="btn-p" onclick="stepOnce()">▶ Step Once</button>
+        <button class="btn-a" id="autoBtn" onclick="toggleAuto()">⏩ Auto Run</button>
+        <button class="btn-r" onclick="resetAll()">↺ Reset</button>
+        <span class="pulse" id="pulse"></span>
+        <span class="auto-lbl" id="autoLbl">Manual mode</span>
+      </div>
+      <div class="formula">
+        <strong>Q-Update Rule:</strong>&nbsp;
+        Q(s, a) &nbsp;←&nbsp; Q(s, a) &nbsp;+&nbsp; α · [ r &nbsp;+&nbsp; γ · max<sub>a'</sub> Q(s', a') &nbsp;−&nbsp; Q(s, a) ]
+        <br/>
+        <em>α</em> = 0.1 (learning rate) &nbsp;&nbsp;
+        <em>γ</em> = 0.9 (discount factor) &nbsp;&nbsp;
+        <em>ε</em> = 0.2 (exploration — random action 20% of time)
+      </div>
+    </div>
+
+    <!-- Q-Table -->
+    <div class="card">
+      <div class="card-title">Q-Table — Agent's Learned Values</div>
+      <table>
+        <thead>
+          <tr>
+            <th>State</th>
+            <th>NS Traffic</th>
+            <th>EW Traffic</th>
+            <th>Q(Action 0: NS Green)</th>
+            <th>Q(Action 1: EW Green)</th>
+            <th>Best Choice ↓</th>
+          </tr>
+        </thead>
+        <tbody id="qtbody"></tbody>
+      </table>
+    </div>
+
+    <!-- Log -->
+    <div class="card">
+      <div class="card-title">Step Log (newest first)</div>
+      <div class="log-wrap" id="logWrap"></div>
+    </div>
+
+  </div>
+</main>
+
+<script>
+/* ═══════════════════════════════════════════════
+   CANVAS — INTERSECTION SIMULATION
+═══════════════════════════════════════════════ */
+const canvas = document.getElementById('roadCanvas');
+const ctx    = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const CX = W/2, CY = H/2;
+const ROAD_W  = 64;   // road width in px
+const HALF_R  = ROAD_W/2;
+const STOP_D  = HALF_R + 16;  // stop-line distance from center
+
+/* Simulation state — set by backend response */
+let sim = { action:-1, ns_cars:0, ew_cars:0 };
+
+/* Car pool */
+let cars = [];
+
+/* ── Spawn cars matching backend traffic counts ── */
+function spawnCars(nsCars, ewCars){
+  cars = [];
+  const nS = Math.min(Math.ceil(nsCars/2), 5);   // southbound
+  const nN = Math.min(Math.floor(nsCars/2), 5);   // northbound
+  const nE = Math.min(Math.ceil(ewCars/2), 5);    // eastbound
+  const nW = Math.min(Math.floor(ewCars/2), 5);   // westbound
+
+  /* Southbound: left lane of NS road */
+  for(let i=0;i<nS;i++) cars.push({
+    x: CX - 16, y: -12 - i*26,
+    vx:0, vy:1.6, dir:'S', done:false
+  });
+  /* Northbound: right lane of NS road */
+  for(let i=0;i<nN;i++) cars.push({
+    x: CX + 5, y: H + 12 + i*26,
+    vx:0, vy:-1.6, dir:'N', done:false
+  });
+  /* Eastbound: top lane of EW road */
+  for(let i=0;i<nE;i++) cars.push({
+    x: -12 - i*26, y: CY - 16,
+    vx:1.6, vy:0, dir:'E', done:false
+  });
+  /* Westbound: bottom lane of EW road */
+  for(let i=0;i<nW;i++) cars.push({
+    x: W + 12 + i*26, y: CY + 5,
+    vx:-1.6, vy:0, dir:'W', done:false
+  });
+}
+
+/* ── Update physics ── */
+function updateCars(){
+  const nsGreen = sim.action === 0;
+  const ewGreen = sim.action === 1;
+
+  cars.forEach((car, ci) => {
+    if(car.done) return;
+    const green = (car.dir==='S'||car.dir==='N') ? nsGreen : ewGreen;
+
+    /* Find closest car ahead (same dir) */
+    let minGap = Infinity;
+    cars.forEach((other, oi) => {
+      if(oi===ci || other.dir!==car.dir || other.done) return;
+      let gap;
+      if(car.dir==='S') gap = other.y - car.y;
+      if(car.dir==='N') gap = car.y - other.y;
+      if(car.dir==='E') gap = other.x - car.x;
+      if(car.dir==='W') gap = car.x - other.x;
+      if(gap>0 && gap<minGap) minGap=gap;
+    });
+
+    /* Check stop line */
+    let blocked = false;
+    if(!green){
+      if(car.dir==='S' && car.y + 8 >= CY - STOP_D) blocked = true;
+      if(car.dir==='N' && car.y - 8 <= CY + STOP_D) blocked = true;
+      if(car.dir==='E' && car.x + 8 >= CX - STOP_D) blocked = true;
+      if(car.dir==='W' && car.x - 8 <= CX + STOP_D) blocked = true;
+    }
+
+    /* Car-following gap */
+    if(minGap < 22) blocked = true;
+
+    if(!blocked){
+      car.x += car.vx;
+      car.y += car.vy;
+    }
+
+    /* Exit */
+    if(car.dir==='S' && car.y > H + 20) car.done=true;
+    if(car.dir==='N' && car.y < -20)    car.done=true;
+    if(car.dir==='E' && car.x > W + 20) car.done=true;
+    if(car.dir==='W' && car.x < -20)    car.done=true;
+  });
+
+  cars = cars.filter(c=>!c.done);
+}
+
+/* ── Draw everything ── */
+function draw(){
+  ctx.clearRect(0,0,W,H);
+
+  /* Background */
+  ctx.fillStyle='#0c0c18'; ctx.fillRect(0,0,W,H);
+
+  /* Road surfaces */
+  ctx.fillStyle='#1e1e30';
+  ctx.fillRect(CX-HALF_R,0,ROAD_W,H);         // NS road
+  ctx.fillRect(0,CY-HALF_R,W,ROAD_W);         // EW road
+
+  /* Junction box */
+  ctx.fillStyle='#181828';
+  ctx.fillRect(CX-HALF_R,CY-HALF_R,ROAD_W,ROAD_W);
+
+  /* Road centre dashes */
+  ctx.setLineDash([7,9]); ctx.lineWidth=1.5; ctx.strokeStyle='#2a2a45';
+  ctx.beginPath(); ctx.moveTo(CX,0);      ctx.lineTo(CX,CY-HALF_R); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX,CY+HALF_R); ctx.lineTo(CX,H);     ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0,CY);      ctx.lineTo(CX-HALF_R,CY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX+HALF_R,CY); ctx.lineTo(W,CY);     ctx.stroke();
+  ctx.setLineDash([]);
+
+  const nsGreen = sim.action===0;
+  const ewGreen = sim.action===1;
+
+  /* Stop lines */
+  ctx.lineWidth=2.5;
+  // NS stop lines
+  ctx.strokeStyle = nsGreen ? '#00ff88' : '#ff3b3b';
+  ctx.beginPath(); ctx.moveTo(CX-HALF_R,CY-STOP_D); ctx.lineTo(CX+HALF_R,CY-STOP_D); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX-HALF_R,CY+STOP_D); ctx.lineTo(CX+HALF_R,CY+STOP_D); ctx.stroke();
+  // EW stop lines
+  ctx.strokeStyle = ewGreen ? '#00ff88' : '#ff3b3b';
+  ctx.beginPath(); ctx.moveTo(CX-STOP_D,CY-HALF_R); ctx.lineTo(CX-STOP_D,CY+HALF_R); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(CX+STOP_D,CY-HALF_R); ctx.lineTo(CX+STOP_D,CY+HALF_R); ctx.stroke();
+  ctx.lineWidth=1;
+
+  /* Direction labels */
+  ctx.fillStyle='#55557a'; ctx.font='bold 9px monospace'; ctx.textAlign='center';
+  ctx.fillText('N',CX,11); ctx.fillText('S',CX,H-3);
+  ctx.textAlign='left';  ctx.fillText('W',4,CY+4);
+  ctx.textAlign='right'; ctx.fillText('E',W-3,CY+4);
+  ctx.textAlign='center';
+
+  /* Traffic light boxes */
+  drawTrafficLight(CX-HALF_R-20, CY-HALF_R-20, nsGreen);  // NW
+  drawTrafficLight(CX+HALF_R+5,  CY+HALF_R+5,  nsGreen);  // SE
+  drawTrafficLight(CX+HALF_R+5,  CY-HALF_R-20, ewGreen);  // NE
+  drawTrafficLight(CX-HALF_R-20, CY+HALF_R+5,  ewGreen);  // SW
+
+  /* Cars */
+  cars.forEach(drawCar);
+}
+
+function drawTrafficLight(x, y, green){
+  /* Box */
+  ctx.fillStyle='#0e0e18'; ctx.strokeStyle='#2a2a3e'; ctx.lineWidth=1;
+  roundRect(x, y, 14, 22, 3);
+  ctx.fill(); ctx.stroke();
+  /* Red bulb */
+  ctx.beginPath(); ctx.arc(x+7, y+6.5, 3.8, 0, Math.PI*2);
+  if(!green){ ctx.fillStyle='#ff3b3b'; ctx.shadowColor='#ff3b3b'; ctx.shadowBlur=8; }
+  else       { ctx.fillStyle='#3a1010'; ctx.shadowBlur=0; }
+  ctx.fill(); ctx.shadowBlur=0;
+  /* Green bulb */
+  ctx.beginPath(); ctx.arc(x+7, y+15.5, 3.8, 0, Math.PI*2);
+  if(green) { ctx.fillStyle='#00ff88'; ctx.shadowColor='#00ff88'; ctx.shadowBlur=10; }
+  else      { ctx.fillStyle='#0a2418'; ctx.shadowBlur=0; }
+  ctx.fill(); ctx.shadowBlur=0;
+}
+
+function drawCar(car){
+  const isNS = car.dir==='S'||car.dir==='N';
+  const cw = isNS ? 11 : 17;
+  const ch = isNS ? 17 : 11;
+  ctx.save();
+  ctx.translate(car.x, car.y);
+  /* Body */
+  ctx.fillStyle = isNS ? '#ff6b35' : '#ffc107';
+  ctx.shadowColor = isNS ? '#ff6b35' : '#ffc107';
+  ctx.shadowBlur = 5;
+  roundRect(-cw/2, -ch/2, cw, ch, 3);
+  ctx.fill();
+  ctx.shadowBlur=0;
+  /* Windshield */
+  ctx.fillStyle='rgba(255,255,255,0.22)';
+  roundRect(-cw/2+2, -ch/2+2, cw-4, ch/2-2, 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.lineTo(x+w-r,y); ctx.arcTo(x+w,y,x+w,y+r,r);
+  ctx.lineTo(x+w,y+h-r); ctx.arcTo(x+w,y+h,x+w-r,y+h,r);
+  ctx.lineTo(x+r,y+h); ctx.arcTo(x,y+h,x,y+h-r,r);
+  ctx.lineTo(x,y+r); ctx.arcTo(x,y,x+r,y,r);
+  ctx.closePath();
+}
+
+/* ── Animation loop ── */
+function loop(){
+  updateCars();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+/* ── Boot with idle cars so intersection is never empty ── */
+spawnCars(4, 4);
+loop();
+
+
+/* ═══════════════════════════════════════════════
+   PYTHON BACKEND INTEGRATION
+═══════════════════════════════════════════════ */
+const API = 'http://localhost:5000';
+let autoTimer = null;
+
+async function stepOnce(){
+  try {
+    const res  = await fetch(`${API}/step`, { method:'POST' });
+    if(!res.ok) throw new Error('bad status');
+    const data = await res.json();
+    document.getElementById('connBanner').classList.remove('show');
+    applyStep(data);
+  } catch(e){
+    document.getElementById('connBanner').classList.add('show');
+  }
+}
+
+async function resetAll(){
+  try { await fetch(`${API}/reset`, {method:'POST'}); } catch(_){}
+  document.getElementById('ep').textContent='0';
+  document.getElementById('tr').textContent='0';
+  document.getElementById('la').textContent='—';
+  document.getElementById('lr').textContent='—';
+  document.getElementById('stateLabel').textContent='Press Step or Auto Run to start…';
+  document.getElementById('logWrap').innerHTML='';
+  sim = {action:-1, ns_cars:4, ew_cars:4};
+  spawnCars(4,4);
+  renderQTable([[0,0],[0,0],[0,0],[0,0]],-1);
+}
+
+function toggleAuto(){
+  if(autoTimer){
+    clearInterval(autoTimer); autoTimer=null;
+    document.getElementById('autoBtn').textContent='⏩ Auto Run';
+    document.getElementById('pulse').classList.remove('on');
+    document.getElementById('autoLbl').textContent='Manual mode';
+  } else {
+    autoTimer = setInterval(stepOnce, 900);
+    document.getElementById('autoBtn').textContent='⏸ Pause';
+    document.getElementById('pulse').classList.add('on');
+    document.getElementById('autoLbl').textContent='Auto-running…';
+  }
+}
+
+function applyStep(d){
+  /* Update simulation state → cars and signals react */
+  sim.action  = d.action;
+  sim.ns_cars = d.ns_cars;
+  sim.ew_cars = d.ew_cars;
+  spawnCars(d.ns_cars, d.ew_cars);
+
+  /* Stats */
+  document.getElementById('ep').textContent = d.episode;
+  document.getElementById('tr').textContent = d.total_reward;
+  document.getElementById('la').textContent = d.action_label;
+  const lrEl = document.getElementById('lr');
+  lrEl.textContent  = d.reward;
+  lrEl.className    = 'stat-val' + (d.reward >= 0 ? '' : ' or');
+
+  /* State label */
+  const names = ['Low NS + Low EW','Low NS + High EW','High NS + Low EW','High NS + High EW'];
+  document.getElementById('stateLabel').textContent =
+    `State ${d.state}: ${names[d.state]}  →  ${d.action_label}  (reward: ${d.reward})`;
+
+  renderQTable(d.q_table, d.state);
+  addLog(d);
+}
+
+function renderQTable(q, activeState){
+  const nsT=['Low','Low','High','High'];
+  const ewT=['Low','High','Low','High'];
+  const tbody = document.getElementById('qtbody');
+  tbody.innerHTML='';
+  q.forEach((row,i)=>{
+    const best = row[0]>=row[1] ? 0 : 1;
+    const tr   = document.createElement('tr');
+    if(i===activeState) tr.className='active-row';
+    tr.innerHTML=`
+      <td>${i}</td>
+      <td>${nsT[i]}</td>
+      <td>${ewT[i]}</td>
+      <td><span class="qv ${best===0?'best':'bad'}">${row[0].toFixed(3)}</span></td>
+      <td><span class="qv ${best===1?'best':'bad'}">${row[1].toFixed(3)}</span></td>
+      <td class="arrow">${best===0?'✦ NS Green':'✦ EW Green'}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function addLog(d){
+  const wrap = document.getElementById('logWrap');
+  const div  = document.createElement('div');
+  div.className='log-row';
+  const rCls = d.reward>=0?'cg':'cr';
+  const aCls = d.action===0?'cg':'co';
+  div.innerHTML=`
+    <span>Ep <span class="lv">${d.episode}</span></span>
+    <span>NS:<span class="lv">${d.ns_cars}</span></span>
+    <span>EW:<span class="lv">${d.ew_cars}</span></span>
+    <span>→<span class="${aCls}"> ${d.action_label}</span></span>
+    <span>S:<span class="lv">${d.state}</span></span>
+    <span>R:<span class="${rCls}">${d.reward}</span></span>
+  `;
+  wrap.insertBefore(div, wrap.firstChild);
+  /* Keep log max 30 rows */
+  while(wrap.children.length>30) wrap.removeChild(wrap.lastChild);
+}
+
+renderQTable([[0,0],[0,0],[0,0],[0,0]],-1);
+</script>
+</body>
+</html>
